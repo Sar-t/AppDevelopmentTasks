@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lossless Image Compression Demo (RLE)</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+  <style>
+    :root {
+      --bg-a: #f8fbff;
+      --bg-b: #eef7ec;
+      --ink: #17202a;
+      --muted: #5a6775;
+      --line: #d8e2ec;
+      --card-shadow: 0 8px 24px rgba(23, 32, 42, 0.08);
+      --success-soft: #d1f3df;
+      --danger-soft: #ffdede;
+    }
+
+    body {
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 15% 15%, rgba(85, 166, 246, 0.2), transparent 35%),
+        radial-gradient(circle at 80% 80%, rgba(112, 201, 130, 0.16), transparent 40%),
+        linear-gradient(135deg, var(--bg-a), var(--bg-b));
+      min-height: 100vh;
+      font-family: "Segoe UI", "Trebuchet MS", "Tahoma", sans-serif;
+    }
+
+    .app-title {
+      letter-spacing: 0.02em;
+      font-weight: 700;
+    }
+
+    .glass-card {
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.6);
+      box-shadow: var(--card-shadow);
+      backdrop-filter: blur(6px);
+    }
+
+    .image-box {
+      border: 1px solid var(--line);
+      border-radius: 0.75rem;
+      min-height: 280px;
+      background: #ffffff;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    .image-box img,
+    .image-box canvas {
+      max-width: 100%;
+      max-height: 420px;
+      object-fit: contain;
+    }
+
+    .console-panel {
+      background: #111821;
+      color: #d5ebff;
+      border-radius: 0.75rem;
+      min-height: 220px;
+      max-height: 280px;
+      overflow: auto;
+      padding: 0.9rem;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.88rem;
+      border: 1px solid #2a3a4c;
+    }
+
+    .console-line {
+      margin-bottom: 0.35rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .process-step {
+      border-left: 3px solid #c7d7e8;
+      padding-left: 0.75rem;
+      margin-bottom: 0.6rem;
+      color: var(--muted);
+    }
+
+    .process-step.active {
+      border-left-color: #0d6efd;
+      color: #0d3d88;
+      font-weight: 600;
+    }
+
+    .process-step.done {
+      border-left-color: #198754;
+      color: #146c43;
+      font-weight: 600;
+    }
+
+    .metric-value {
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    .result-badge {
+      font-size: 0.95rem;
+      padding: 0.45rem 0.7rem;
+      border-radius: 999px;
+      display: inline-block;
+    }
+
+    .fade-in {
+      animation: fadeIn 0.45s ease;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container py-4 py-md-5">
+    <div class="row justify-content-center mb-3">
+      <div class="col-12 col-lg-10 text-center">
+        <h1 class="app-title">Lossless Image Compression Visualizer</h1>
+        <p class="text-secondary mb-0">Educational demo using pure JavaScript + Canvas + Run-Length Encoding (RLE)</p>
+      </div>
+    </div>
+
+    <div class="row g-4 justify-content-center">
+      <div class="col-12 col-xl-10">
+        <section class="glass-card rounded-4 p-3 p-md-4 mb-4">
+          <div class="row g-3 align-items-end">
+            <div class="col-md-8">
+              <label for="imageInput" class="form-label fw-semibold">Upload an image (PNG recommended)</label>
+              <input id="imageInput" class="form-control" type="file" accept="image/png,image/*" />
+              <div class="form-text">Max size: 20 MB. No external compression libraries are used.</div>
+            </div>
+            <div class="col-md-4 d-grid gap-2">
+              <button id="runBtn" class="btn btn-primary">Compress + Decompress</button>
+              <button id="downloadBtn" class="btn btn-outline-success" disabled>Download Decompressed Image</button>
+            </div>
+          </div>
+
+          <div class="mt-4">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="fw-semibold">Overall Progress</span>
+              <span id="progressLabel" class="text-secondary">0%</span>
+            </div>
+            <div class="progress" role="progressbar" aria-label="Processing progress" aria-valuemin="0" aria-valuemax="100">
+              <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;">0%</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-12 col-xl-5">
+        <section class="glass-card rounded-4 p-3 p-md-4 h-100">
+          <h5 class="mb-3">Original Image</h5>
+          <div id="originalImageBox" class="image-box">
+            <span class="text-secondary">Upload an image to preview</span>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-12 col-xl-5">
+        <section class="glass-card rounded-4 p-3 p-md-4 h-100">
+          <h5 class="mb-3">Decompressed Image</h5>
+          <div id="decompressedImageBox" class="image-box">
+            <span class="text-secondary">Decompressed output appears here</span>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-12 col-xl-10">
+        <section class="glass-card rounded-4 p-3 p-md-4">
+          <div class="row g-4">
+            <div class="col-lg-5">
+              <h5 class="mb-3">Step-by-Step Process</h5>
+              <div id="stepsPanel" class="mb-3"></div>
+              <div id="comparisonResult" class="mt-2"></div>
+            </div>
+            <div class="col-lg-7">
+              <h5 class="mb-3">Live Process Logs</h5>
+              <div id="consolePanel" class="console-panel"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-12 col-xl-10">
+        <section class="glass-card rounded-4 p-3 p-md-4">
+          <h5 class="mb-3">Metrics</h5>
+          <div class="row g-3" id="metricsRow">
+            <div class="col-sm-6 col-lg-3">
+              <div class="border rounded-3 p-3 h-100">
+                <div class="text-secondary">Original Size</div>
+                <div id="metricOriginal" class="metric-value">-</div>
+              </div>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+              <div class="border rounded-3 p-3 h-100">
+                <div class="text-secondary">Compressed Size</div>
+                <div id="metricCompressed" class="metric-value">-</div>
+              </div>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+              <div class="border rounded-3 p-3 h-100">
+                <div class="text-secondary">Compression Ratio</div>
+                <div id="metricRatio" class="metric-value">-</div>
+              </div>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+              <div class="border rounded-3 p-3 h-100">
+                <div class="text-secondary">Time (Comp / Decomp)</div>
+                <div id="metricTime" class="metric-value">-</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const MAX_FILE_BYTES = 20 * 1024 * 1024;
+    const STEPS = [
+      "Image loading",
+      "Pixel extraction",
+      "Compression process",
+      "Compressed data size",
+      "Decompression process",
+      "Reconstruction of image",
+      "Pixel verification"
+    ];
+
+    const imageInput = document.getElementById("imageInput");
+    const runBtn = document.getElementById("runBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+
+    const originalImageBox = document.getElementById("originalImageBox");
+    const decompressedImageBox = document.getElementById("decompressedImageBox");
+    const stepsPanel = document.getElementById("stepsPanel");
+    const consolePanel = document.getElementById("consolePanel");
+
+    const progressBar = document.getElementById("progressBar");
+    const progressLabel = document.getElementById("progressLabel");
+
+    const metricOriginal = document.getElementById("metricOriginal");
+    const metricCompressed = document.getElementById("metricCompressed");
+    const metricRatio = document.getElementById("metricRatio");
+    const metricTime = document.getElementById("metricTime");
+    const comparisonResult = document.getElementById("comparisonResult");
+
+    let latestDecompressedCanvas = null;
+
+    function initializeSteps() {
+      stepsPanel.innerHTML = "";
+      STEPS.forEach((label, idx) => {
+        const div = document.createElement("div");
+        div.className = "process-step";
+        div.id = `step-${idx + 1}`;
+        div.textContent = `${idx + 1}. ${label}`;
+        stepsPanel.appendChild(div);
+      });
+    }
+
+    function setStepState(stepNumber, state) {
+      const el = document.getElementById(`step-${stepNumber}`);
+      if (!el) {
+        return;
+      }
+      el.classList.remove("active", "done");
+      if (state) {
+        el.classList.add(state);
+      }
+    }
+
+    function logLine(message) {
+      const line = document.createElement("div");
+      line.className = "console-line fade-in";
+      line.textContent = message;
+      consolePanel.appendChild(line);
+      consolePanel.scrollTop = consolePanel.scrollHeight;
+    }
+
+    function clearLog() {
+      consolePanel.innerHTML = "";
+    }
+
+    function setProgress(percent) {
+      const value = Math.max(0, Math.min(100, Math.round(percent)));
+      progressBar.style.width = `${value}%`;
+      progressBar.textContent = `${value}%`;
+      progressLabel.textContent = `${value}%`;
+    }
+
+    function resetUIForNewRun() {
+      initializeSteps();
+      clearLog();
+      setProgress(0);
+      comparisonResult.innerHTML = "";
+      metricOriginal.textContent = "-";
+      metricCompressed.textContent = "-";
+      metricRatio.textContent = "-";
+      metricTime.textContent = "-";
+      latestDecompressedCanvas = null;
+      downloadBtn.disabled = true;
+      decompressedImageBox.innerHTML = '<span class="text-secondary">Decompressed output appears here</span>';
+    }
+
+    function bytesToKB(bytes) {
+      return `${(bytes / 1024).toFixed(2)} KB`;
+    }
+
+    function delay(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function validateFile(file) {
+      if (!file) {
+        throw new Error("No file selected. Please upload an image file.");
+      }
+      if (!file.type.startsWith("image/")) {
+        throw new Error("Invalid file type. Please upload an image.");
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        throw new Error("File too large. Please choose an image under 20 MB.");
+      }
+    }
+
+    // Step 1: Load image and render original preview.
+    async function loadImage(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          if (img.width === 0 || img.height === 0) {
+            reject(new Error("Failed to read image dimensions."));
+            return;
+          }
+          resolve(img);
+        };
+
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error("Unable to load image. The file may be corrupted."));
+        };
+
+        img.src = url;
+      });
+    }
+
+    // Step 2: Draw image on canvas and read raw RGBA bytes.
+    function getPixelData(image) {
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) {
+        throw new Error("Canvas 2D context is not available in this browser.");
+      }
+
+      ctx.drawImage(image, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return {
+        pixelData: imageData.data,
+        width: canvas.width,
+        height: canvas.height,
+        originalCanvas: canvas
+      };
+    }
+
+    // Step 3: Compress RGBA pixels with run-length encoding.
+    function RLECompress(pixelData) {
+      if (!pixelData || pixelData.length % 4 !== 0) {
+        throw new Error("Invalid pixel data for RLE compression.");
+      }
+
+      const runs = [];
+      let i = 0;
+
+      while (i < pixelData.length) {
+        const r = pixelData[i];
+        const g = pixelData[i + 1];
+        const b = pixelData[i + 2];
+        const a = pixelData[i + 3];
+
+        let count = 1;
+        let j = i + 4;
+
+        while (
+          j < pixelData.length &&
+          count < 65535 &&
+          pixelData[j] === r &&
+          pixelData[j + 1] === g &&
+          pixelData[j + 2] === b &&
+          pixelData[j + 3] === a
+        ) {
+          count += 1;
+          j += 4;
+        }
+
+        runs.push({ count, r, g, b, a });
+        i = j;
+      }
+
+      // Store each run as: count (2 bytes) + RGBA (4 bytes) = 6 bytes.
+      const rleBytes = runs.length * 6;
+      const rawBytes = pixelData.length;
+
+      // Adaptive mode: use RLE only if it beats raw RGBA storage.
+      if (rleBytes < rawBytes) {
+        return {
+          mode: "rle",
+          runs,
+          compressedBytes: rleBytes,
+          rawBytes
+        };
+      }
+
+      return {
+        mode: "raw",
+        rawData: new Uint8ClampedArray(pixelData),
+        compressedBytes: rawBytes,
+        rawBytes
+      };
+    }
+
+    // Step 4: Expand RLE runs back into raw RGBA bytes.
+    function RLEDecompress(compressed, expectedLength) {
+      if (!compressed || typeof compressed !== "object") {
+        throw new Error("Invalid compressed stream for RLE decompression.");
+      }
+
+      if (compressed.mode === "raw") {
+        if (!compressed.rawData || compressed.rawData.length !== expectedLength) {
+          throw new Error("Raw decompression size mismatch.");
+        }
+        return new Uint8ClampedArray(compressed.rawData);
+      }
+
+      if (compressed.mode !== "rle" || !Array.isArray(compressed.runs)) {
+        throw new Error("Invalid RLE stream format.");
+      }
+
+      const output = new Uint8ClampedArray(expectedLength);
+      let pointer = 0;
+
+      for (const run of compressed.runs) {
+        for (let k = 0; k < run.count; k += 1) {
+          if (pointer + 3 >= output.length) {
+            throw new Error("Decompression overflow detected.");
+          }
+          output[pointer] = run.r;
+          output[pointer + 1] = run.g;
+          output[pointer + 2] = run.b;
+          output[pointer + 3] = run.a;
+          pointer += 4;
+        }
+      }
+
+      if (pointer !== expectedLength) {
+        throw new Error("Decompression size mismatch.");
+      }
+
+      return output;
+    }
+
+    // Step 5: Reconstruct a canvas image from decompressed pixels.
+    function reconstructImage(pixelData, width, height) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        throw new Error("Canvas 2D context is not available for reconstruction.");
+      }
+
+      const imgData = new ImageData(pixelData, width, height);
+      ctx.putImageData(imgData, 0, 0);
+      return canvas;
+    }
+
+    // Step 6: Verify lossless behavior by exact byte-by-byte comparison.
+    function compareImages(originalPixelData, reconstructedPixelData) {
+      if (originalPixelData.length !== reconstructedPixelData.length) {
+        return {
+          identical: false,
+          mismatchIndex: -1,
+          message: "Byte length mismatch"
+        };
+      }
+
+      for (let i = 0; i < originalPixelData.length; i += 1) {
+        if (originalPixelData[i] !== reconstructedPixelData[i]) {
+          return {
+            identical: false,
+            mismatchIndex: i,
+            message: `Mismatch at byte index ${i}`
+          };
+        }
+      }
+
+      return {
+        identical: true,
+        mismatchIndex: -1,
+        message: "All bytes match"
+      };
+    }
+
+    function renderOriginalImage(image) {
+      originalImageBox.innerHTML = "";
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth || image.width;
+      canvas.height = image.naturalHeight || image.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        throw new Error("Canvas 2D context is not available for original preview.");
+      }
+      ctx.drawImage(image, 0, 0);
+      originalImageBox.appendChild(canvas);
+    }
+
+    function renderDecompressedCanvas(canvas) {
+      decompressedImageBox.innerHTML = "";
+      decompressedImageBox.appendChild(canvas);
+    }
+
+    function showComparisonBadge(result) {
+      if (result.identical) {
+        comparisonResult.innerHTML = '<span class="result-badge" style="background: var(--success-soft); color: #0f5132;">Images are identical ✅</span>';
+      } else {
+        comparisonResult.innerHTML = `<span class="result-badge" style="background: var(--danger-soft); color: #842029;">Images differ ❌ (${result.message})</span>`;
+      }
+    }
+
+    function setMetrics({ originalBytes, compressedBytes, compressMs, decompressMs }) {
+      metricOriginal.textContent = bytesToKB(originalBytes);
+      metricCompressed.textContent = bytesToKB(compressedBytes);
+
+      const ratio = compressedBytes > 0 ? (originalBytes / compressedBytes) : 0;
+      metricRatio.textContent = ratio > 0 ? `${ratio.toFixed(2)} : 1` : "-";
+      metricTime.textContent = `${compressMs.toFixed(2)} ms / ${decompressMs.toFixed(2)} ms`;
+    }
+
+    async function downloadCanvasAsPNG(canvas, fileName) {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) {
+        throw new Error("Failed to generate downloadable PNG.");
+      }
+
+      const a = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    async function runPipeline() {
+      const file = imageInput.files && imageInput.files[0];
+      resetUIForNewRun();
+
+      try {
+        validateFile(file);
+        runBtn.disabled = true;
+
+        logLine("Step 1: Image loaded");
+        setStepState(1, "active");
+        const image = await loadImage(file);
+        renderOriginalImage(image);
+        setProgress(12);
+        setStepState(1, "done");
+        await delay(100);
+
+        logLine("Step 2: Extracting pixel data");
+        setStepState(2, "active");
+        const { pixelData, width, height } = getPixelData(image);
+        const originalBytes = pixelData.length;
+        setProgress(26);
+        setStepState(2, "done");
+        await delay(100);
+
+        logLine("Step 3: Running RLE compression");
+        setStepState(3, "active");
+        const tCompStart = performance.now();
+        const compressed = RLECompress(pixelData);
+        const tCompEnd = performance.now();
+        const compressMs = tCompEnd - tCompStart;
+        setProgress(50);
+        setStepState(3, "done");
+        await delay(100);
+
+        logLine(`Step 4: Compression complete. Compressed size = ${bytesToKB(compressed.compressedBytes)}`);
+        setStepState(4, "active");
+        setStepState(4, "done");
+        setProgress(62);
+        await delay(100);
+
+        logLine("Step 5: Running RLE decompression");
+        setStepState(5, "active");
+        const tDecompStart = performance.now();
+        const decompressedPixels = RLEDecompress(compressed, pixelData.length);
+        const tDecompEnd = performance.now();
+        const decompressMs = tDecompEnd - tDecompStart;
+        setProgress(78);
+        setStepState(5, "done");
+        await delay(100);
+
+        logLine("Step 6: Reconstructing image from decompressed data");
+        setStepState(6, "active");
+        const decompressedCanvas = reconstructImage(decompressedPixels, width, height);
+        renderDecompressedCanvas(decompressedCanvas);
+        latestDecompressedCanvas = decompressedCanvas;
+        setProgress(90);
+        setStepState(6, "done");
+        await delay(100);
+
+        logLine("Step 7: Comparing original and decompressed images pixel-by-pixel");
+        setStepState(7, "active");
+        const compareResult = compareImages(pixelData, decompressedPixels);
+        showComparisonBadge(compareResult);
+        setStepState(7, "done");
+        setProgress(100);
+
+        setMetrics({
+          originalBytes,
+          compressedBytes: compressed.compressedBytes,
+          compressMs,
+          decompressMs
+        });
+
+        if (compressed.mode === "rle") {
+          logLine(`RLE runs generated: ${compressed.runs.length}`);
+          logLine("Compression mode: RLE stream selected (smaller than raw).");
+        } else {
+          logLine("Compression mode: Raw stream fallback selected (RLE would be larger for this image).");
+        }
+        logLine(compareResult.identical ? "Verification passed: lossless reconstruction confirmed." : "Verification failed: image mismatch detected.");
+
+        downloadBtn.disabled = !compareResult.identical;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "An unexpected error occurred.";
+        logLine(`Error: ${message}`);
+        comparisonResult.innerHTML = `<span class="result-badge" style="background: var(--danger-soft); color: #842029;">${message}</span>`;
+      } finally {
+        runBtn.disabled = false;
+      }
+    }
+
+    runBtn.addEventListener("click", runPipeline);
+
+    imageInput.addEventListener("change", async () => {
+      const file = imageInput.files && imageInput.files[0];
+      resetUIForNewRun();
+
+      if (!file) {
+        originalImageBox.innerHTML = '<span class="text-secondary">Upload an image to preview</span>';
+        return;
+      }
+
+      try {
+        validateFile(file);
+        const image = await loadImage(file);
+        renderOriginalImage(image);
+        logLine("Image preview ready. Click \"Compress + Decompress\" to begin.");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Invalid image.";
+        logLine(`Error: ${message}`);
+        originalImageBox.innerHTML = '<span class="text-danger">Could not preview image</span>';
+      }
+    });
+
+    downloadBtn.addEventListener("click", async () => {
+      if (!latestDecompressedCanvas) {
+        return;
+      }
+      try {
+        await downloadCanvasAsPNG(latestDecompressedCanvas, "decompressed_output.png");
+        logLine("Decompressed image downloaded as PNG.");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to download image.";
+        logLine(`Error: ${message}`);
+      }
+    });
+
+    initializeSteps();
+  </script>
+</body>
+</html>
